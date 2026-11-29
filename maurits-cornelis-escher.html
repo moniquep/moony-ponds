@@ -57,7 +57,7 @@
 
     .note { margin-top: 32px; padding: 14px 16px; border-left: 4px solid var(--b); background: var(--card); border-radius: 0 12px 12px 0; color: var(--muted); font-size: 0.92rem; }
     .lift-art { padding: 0; overflow: hidden; }
-    #lift { display: block; background: #191970; width: 100%; aspect-ratio: 1 / 1; max-height: 78vh; border-radius: 16px 16px 0 0; }
+    #lift { display: block; background: #000; width: 100%; aspect-ratio: 1 / 1; max-height: 78vh; border-radius: 16px 16px 0 0; }
     .lift-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 12px 14px; border-top: 1px solid var(--line); }
     .lift-controls label { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 0.95rem; flex: 1; min-width: 180px; }
     .lift-controls input { flex: 1; accent-color: var(--accent); }
@@ -218,12 +218,12 @@
       if (q.has('t')) { tsim = parseFloat(q.get('t')) || 0; playing = false; }
 
       const palette = dark => dark ? {
-        bg: '#191970', disc: '#22228c', ring: 'rgba(200,210,255,0.10)',
+        bg: '#000000',
         top: '#7a705d', left: '#4a4336', right: '#262119',
         ink: '#efe6d2', rib: 'rgba(239,230,210,0.22)', hatch: 'rgba(239,230,210,0.20)',
         glow: '#ffc861', glowEdge: '#ff9f3a', person: '#efe6d2', bezel: '#3f3f40'
       } : {
-        bg: '#191970', disc: '#22228c', ring: 'rgba(200,210,255,0.10)',
+        bg: '#000000',
         top: '#f8f2e4', left: '#cdbf9f', right: '#8f8269',
         ink: '#1c1814', rib: 'rgba(28,24,20,0.30)', hatch: 'rgba(28,24,20,0.38)',
         glow: '#ffc861', glowEdge: '#e2872a', person: '#1c1814', bezel: '#3f3f40'
@@ -365,8 +365,9 @@
           float goff = uOffset / 100.0, phaseX = uPhase / 100.0 * TILE, evoZ = uEvo / 100.0 * TILE;
           float a = radians(uAngle), ca = cos(a), sa = sin(a);
 
-          vec2 uv = p / uSize.y;                       // measured in surface widths so the noise stays round
-          vec2 ctr = vec2(0.5 * uSize.x / uSize.y, 0.5);
+          float m = min(uSize.x, uSize.y);
+          vec2 uv = p / m;                             // measured in surface widths so the noise stays round
+          vec2 ctr = 0.5 * uSize / m;
           vec2 c = uv - ctr;
           vec2 ru = vec2(c.x * ca - c.y * sa, c.x * sa + c.y * ca) + ctr;
 
@@ -396,9 +397,55 @@
           outColor = vec4(rgb * alpha, alpha);
         }`;
 
-      // Settings copied from the Figma node (Rectangle 1): depth 100, RGB split 10, scale 50, stretch 200,
-      // angle 30, repeats 2, rounding 7.5, and its white and slate gradient.
-      const FX = (() => {
+      // Second effect, ported from the Figma "Skyscraper night reflection" shader (same maths, and the settings
+      // from node 545:8753). It reads the chromatic metal above as its input image.
+      const GL_POST = `#version 300 es
+        precision highp float;
+        out vec4 outColor;
+        uniform vec2 uSize;
+        uniform sampler2D uTex;
+        const float STRENGTH = 0.7, STRETCH = 2.0, RIPPLE_AMT = 0.008, RIPPLE_SCALE = 80.0;
+        const float GLOW_I = 0.4, GLOW_R = 0.015, FADE = 0.5, DARK = 0.6, GRAIN = 0.5, GLASS = 0.5, CA = 0.4;
+        const vec3 NIGHT = vec3(0.05, 0.08, 0.18), LIGHT = vec3(0.7, 0.85, 1.0);
+
+        vec4 src(vec2 uvI) { vec2 c = clamp(uvI, 0.0, 1.0); return texture(uTex, vec2(c.x, 1.0 - c.y)); }
+        float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+        void main() {
+          vec2 uv = vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y) / uSize;
+          float stretchedY = 0.5 + (uv.y - 0.5) / STRETCH;
+          float ph = uv.y * RIPPLE_SCALE * 3.14159;
+          float r1 = sin(ph) * RIPPLE_AMT;
+          float r2 = sin(ph * 1.7 + 2.3) * RIPPLE_AMT * 0.5;
+          float gp1 = sin(uv.y * RIPPLE_SCALE * 7.13 + 1.3) * GLASS * 0.004;
+          float gp2 = sin(uv.y * RIPPLE_SCALE * 4.57 + uv.x * RIPPLE_SCALE * 2.1 + 3.7) * GLASS * 0.002;
+          float rx = r1 + r2 + gp1 + gp2;
+          float ry = sin(uv.x * RIPPLE_SCALE * 3.3 + 0.9) * GLASS * 0.002;
+          vec2 base = vec2(uv.x + rx, stretchedY + ry);
+          vec2 caOff = vec2(rx, ry) * CA * 8.0 + vec2(CA * 0.003, 0.0);
+          vec4 col = vec4(src(base + caOff).r, src(base).g, src(base - caOff).b, src(base).a);
+
+          vec3 bloom = src(base + vec2(-2.0 * GLOW_R, 0.0)).rgb + src(base + vec2(-GLOW_R, 0.0)).rgb + src(base).rgb
+                     + src(base + vec2(GLOW_R, 0.0)).rgb + src(base + vec2(2.0 * GLOW_R, 0.0)).rgb
+                     + src(base + vec2(0.0, -2.0 * GLOW_R)).rgb + src(base + vec2(0.0, -GLOW_R)).rgb
+                     + src(base + vec2(0.0, GLOW_R)).rgb + src(base + vec2(0.0, 2.0 * GLOW_R)).rgb;
+          bloom /= 9.0;
+          float lum = dot(bloom, vec3(0.299, 0.587, 0.114));
+          vec3 glow = bloom * LIGHT * GLOW_I * smoothstep(0.25, 0.7, lum);
+          vec3 darkened = col.rgb * (1.0 - DARK);
+          vec3 result = mix(darkened, NIGHT * darkened, 0.6) + glow;
+          result *= mix(1.0, 1.0 - uv.y, FADE);
+          float n = hash2(uv * uSize * 0.78 + vec2(0.13, 0.97)) * 2.0 - 1.0;
+          result += vec3(n * GRAIN * 0.08);
+          outColor = vec4(mix(col.rgb, result, STRENGTH), col.a);
+        }`;
+
+      // Each factory call gets its own canvas and context, so a landscape one and a portrait one do not fight
+      // over canvas size. Settings for the chromatic metal come from node 548:2 and the second layer of 545:8753
+      // (depth 100, RGB split 10, scale 50, stretch 200, angle 30, repeats 2, its white and slate gradient).
+      // The first layer of 545:8753 only sets a flat white silhouette that the next layer reads for its shape,
+      // so it is not needed here.
+      function makeFX() {
         try {
           const cvs = document.createElement('canvas');
           const gl = cvs.getContext('webgl2', { premultipliedAlpha: true, antialias: false, alpha: true });
@@ -409,86 +456,144 @@
             if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
             return sh;
           };
-          const prog = gl.createProgram();
-          gl.attachShader(prog, compile(gl.VERTEX_SHADER, GL_VERT));
-          gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, GL_FRAG));
-          gl.linkProgram(prog);
-          if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
-          gl.useProgram(prog);
-          const U = {};
-          ['uSize', 'uSigma', 'uHeight', 'uChroma', 'uScale', 'uStretch', 'uAngle', 'uOffset', 'uRepeats', 'uPhase', 'uEvo',
-           'uCol', 'uPos', 'uCount'].forEach(n => { U[n] = gl.getUniformLocation(prog, n); });
+          const vert = compile(gl.VERTEX_SHADER, GL_VERT);
+          const link = fragSrc => {
+            const pr = gl.createProgram();
+            gl.attachShader(pr, vert); gl.attachShader(pr, compile(gl.FRAGMENT_SHADER, fragSrc));
+            gl.linkProgram(pr);
+            if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+            return pr;
+          };
+          const progA = link(GL_FRAG), progB = link(GL_POST);
+          const loc = (pr, names) => Object.fromEntries(names.map(n => [n, gl.getUniformLocation(pr, n)]));
+          const A = loc(progA, ['uSize', 'uSigma', 'uHeight', 'uChroma', 'uScale', 'uStretch', 'uAngle', 'uOffset',
+                                'uRepeats', 'uPhase', 'uEvo', 'uCol', 'uPos', 'uCount']);
+          const B = loc(progB, ['uSize', 'uTex']);
 
           const stops = [
             [0.18, 1.0, 1.0, 1.0], [0.43, 0.278, 0.302, 0.329], [0.43, 1.0, 1.0, 1.0], [0.55, 1.0, 1.0, 1.0],
             [0.55, 0.247, 0.247, 0.251], [0.70, 0.247, 0.247, 0.251], [0.70, 1.0, 1.0, 1.0]
           ];
           const cols = new Float32Array(32), pos = new Float32Array(8);
-          stops.forEach((s, i) => { pos[i] = s[0]; cols.set([s[1], s[2], s[3], 1], i * 4); });
-          gl.uniform4fv(U.uCol, cols); gl.uniform1fv(U.uPos, pos); gl.uniform1i(U.uCount, stops.length);
-          gl.uniform1f(U.uHeight, 100); gl.uniform1f(U.uChroma, 10); gl.uniform1f(U.uScale, 50);
-          gl.uniform1f(U.uStretch, 200); gl.uniform1f(U.uAngle, 30); gl.uniform1f(U.uOffset, 0);
-          gl.uniform1f(U.uRepeats, 2);
+          stops.forEach((st, i) => { pos[i] = st[0]; cols.set([st[1], st[2], st[3], 1], i * 4); });
+          gl.useProgram(progA);
+          gl.uniform4fv(A.uCol, cols); gl.uniform1fv(A.uPos, pos); gl.uniform1i(A.uCount, stops.length);
+          gl.uniform1f(A.uHeight, 100); gl.uniform1f(A.uChroma, 10); gl.uniform1f(A.uScale, 50);
+          gl.uniform1f(A.uStretch, 200); gl.uniform1f(A.uAngle, 30); gl.uniform1f(A.uOffset, 0);
+          gl.uniform1f(A.uRepeats, 2);
           gl.clearColor(0, 0, 0, 0);
+
+          let tex = null, fbo = null, tw = 0, th = 0;
+          function ensureTarget(w, h) {
+            if (tex && tw === w && th === h) return;
+            if (tex) { gl.deleteTexture(tex); gl.deleteFramebuffer(fbo); }
+            tex = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, tex);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            fbo = gl.createFramebuffer();
+            gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+            tw = w; th = h;
+          }
 
           return {
             canvas: cvs,
-            draw(w, h, sigma, phase, evo) {
+            // post = also run the night reflection over the chromatic metal
+            draw(w, h, sigma, phase, evo, post) {
               if (cvs.width !== w || cvs.height !== h) { cvs.width = w; cvs.height = h; }
               gl.viewport(0, 0, w, h);
-              gl.uniform2f(U.uSize, w, h);
-              gl.uniform1f(U.uSigma, sigma); gl.uniform1f(U.uPhase, phase); gl.uniform1f(U.uEvo, evo);
+              gl.useProgram(progA);
+              gl.uniform2f(A.uSize, w, h);
+              gl.uniform1f(A.uSigma, sigma); gl.uniform1f(A.uPhase, phase); gl.uniform1f(A.uEvo, evo);
+              if (post) { ensureTarget(w, h); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); }
+              else gl.bindFramebuffer(gl.FRAMEBUFFER, null);
               gl.clear(gl.COLOR_BUFFER_BIT);
               gl.drawArrays(gl.TRIANGLES, 0, 3);
+              if (post) {
+                gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+                gl.useProgram(progB);
+                gl.uniform2f(B.uSize, w, h);
+                gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(B.uTex, 0);
+                gl.clear(gl.COLOR_BUFFER_BIT);
+                gl.drawArrays(gl.TRIANGLES, 0, 3);
+              }
             }
           };
         } catch (err) {
-          console.warn('Chromatic shader unavailable, using flat top surfaces:', err.message);
+          console.warn('Surface shaders unavailable, using flat surfaces:', err.message);
           return null;
         }
-      })();
+      }
+      const FXL = makeFX(), FXP = makeFX();      // landscape and portrait surfaces
+      const SHADE = !!(FXL && FXP);
 
-      // One shader image per horizontal shaft, each with its own phase so they do not match.
-      const SURF = [document.createElement('canvas'), document.createElement('canvas')];
+      // Four shader images: 0 and 1 are the tops of the x and y shafts, 2 is the right face of the y shaft
+      // (landscape) and 3 is the right face of the vertical shaft (portrait). Each has its own phase.
+      const SURF = [0, 1, 2, 3].map(() => document.createElement('canvas'));
       let SW = 1, SH = 1;
       function prepSurfaces() {
-        if (!FX) return;
+        if (!SHADE) return;
         const ppu = Math.max(48, Math.min(120, Math.round(u * (window.devicePixelRatio || 1) * 0.9)));
         SW = Math.round((L + 2 * HW) * ppu); SH = Math.round(2 * HW * ppu);
-        SURF.forEach((s, i) => {
-          FX.draw(SW, SH, SH * 0.08, (tsim * 4 + i * 37) % 100, (tsim * 3 + i * 53) % 100);
-          if (s.width !== SW || s.height !== SH) { s.width = SW; s.height = SH; }
-          const sc = s.getContext('2d');
-          sc.clearRect(0, 0, SW, SH); sc.drawImage(FX.canvas, 0, 0);
-        });
+        const jobs = [
+          [0, FXL, SW, SH, 0, 0, false],
+          [1, FXL, SW, SH, 37, 53, false],
+          [2, FXL, SW, SH, 71, 17, true],
+          [3, FXP, SH, SW, 19, 83, true]
+        ];
+        for (const [i, fx, w, h, po, eo, post] of jobs) {
+          fx.draw(w, h, Math.min(w, h) * 0.08, (tsim * 4 + po) % 100, (tsim * 3 + eo) % 100, post);
+          const sfc = SURF[i];
+          if (sfc.width !== w || sfc.height !== h) { sfc.width = w; sfc.height = h; }
+          const sc = sfc.getContext('2d');
+          sc.clearRect(0, 0, w, h); sc.drawImage(fx.canvas, 0, 0);
+        }
       }
 
-      // Paint the shader onto a shaft's upward-facing surface. The mapping is an exact affine transform
-      // because the isometric projection keeps parallel lines parallel.
-      function topSurface(bi, a0, a1, bezel = true) {
-        const f = faceMap(BEAM[bi], 1), A0 = -HW, A1 = L + HW;
-        const o = f(A0, -HW), ex = f(A1, -HW), ey = f(A0, HW);
+      // Paint a shader image onto a face. The mapping is an exact affine transform because the isometric
+      // projection keeps parallel lines parallel. o is the image's top-left corner, ex its top-right and ey
+      // its bottom-left, as points on the face.
+      function paintFace(f, a0, a1, tex, o, ex, ey, bezel) {
         g.save();
         g.beginPath();
         [f(a0, -HW), f(a1, -HW), f(a1, HW), f(a0, HW)].forEach(([x, y], n) => n ? g.lineTo(x, y) : g.moveTo(x, y));
         g.closePath();
-        if (bezel) { g.fillStyle = pal.bezel; g.fill(); }   // skipped on the seam redraw so no double edge shows
+        if (bezel) { g.fillStyle = bezel; g.fill(); }
         g.clip();
-        g.transform((ex[0] - o[0]) / SW, (ex[1] - o[1]) / SW, (ey[0] - o[0]) / SH, (ey[1] - o[1]) / SH, o[0], o[1]);
-        g.drawImage(SURF[bi], 0, 0);
+        g.transform((ex[0] - o[0]) / tex.width, (ex[1] - o[1]) / tex.width,
+                    (ey[0] - o[0]) / tex.height, (ey[1] - o[1]) / tex.height, o[0], o[1]);
+        g.drawImage(tex, 0, 0);
         g.restore();
+      }
+
+      // Upward-facing surface: chromatic metal. The bezel is skipped on the seam redraw so no double edge shows.
+      function topSurface(bi, a0, a1, bezel = true) {
+        const f = faceMap(BEAM[bi], 1), A0 = -HW, A1 = L + HW;
+        paintFace(f, a0, a1, SURF[bi], f(A0, -HW), f(A1, -HW), f(A0, HW), bezel ? pal.bezel : null);
+      }
+
+      // Right-facing surface: chromatic metal run through the night reflection. The horizontal shaft is mapped
+      // lengthways; the vertical shaft is mapped with its top at the top, so the reflection fades downwards.
+      function rightSurface(bi, a0, a1) {
+        const f = faceMap(BEAM[bi], 0), A0 = -HW, A1 = L + HW;
+        if (bi === 1) paintFace(f, a0, a1, SURF[2], f(A0, HW), f(A1, HW), f(A0, -HW), '#161925');
+        else paintFace(f, a0, a1, SURF[3], f(A1, -HW), f(A1, HW), f(A0, -HW), '#161925');
       }
 
       function drawBeam(bi, a0, a1, o = {}) {
         const b = BEAM[bi], spans = carSpans(bi);
         for (const face of [0, 1]) {
           const f = faceMap(b, face), tone = TONE[face === 0 ? b.i : b.j];
-          const shaded = FX && tone === 'top';           // the upward-facing surface gets the chromatic shader
-          if (shaded) topSurface(bi, a0, a1, !o.redraw);
+          const shaded = SHADE && (tone === 'top' || tone === 'right');   // up and right faces are shaded
+          if (shaded) { if (tone === 'top') topSurface(bi, a0, a1, !o.redraw); else rightSurface(bi, a0, a1); }
           else poly([f(a0, -HW), f(a1, -HW), f(a1, HW), f(a0, HW)], pal[tone]);
 
           // engraved hatching on the shaded faces
-          const n = tone === 'right' ? 8 : tone === 'left' ? 4 : 0;
+          const n = shaded ? 0 : tone === 'right' ? 8 : tone === 'left' ? 4 : 0;
           for (let m = 0; m < n; m++) {
             const t = -HW + (m + 0.5) * (2 * HW / n);
             line(f(a0, t), f(a1, t), pal.hatch, 0.8);
@@ -523,7 +628,7 @@
         }
         if (o.topCap) {
           const c = [pt(b, a1, -HW, -HW), pt(b, a1, HW, -HW), pt(b, a1, HW, HW), pt(b, a1, -HW, HW)];
-          poly(c, FX ? pal.bezel : pal.top);
+          poly(c, SHADE ? pal.bezel : pal.top);
           g.beginPath(); c.forEach(([x, y], n2) => n2 ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath();
           g.strokeStyle = pal.ink; g.lineWidth = 1.8; g.stroke();
         }
@@ -542,10 +647,6 @@
 
       function background() {
         g.fillStyle = pal.bg; g.fillRect(0, 0, W, H);
-        const cx = ox + 4.33 * u, cy = oy + 5 * u;
-        g.fillStyle = pal.disc; g.beginPath(); g.arc(cx, cy, 8.2 * u, 0, Math.PI * 2); g.fill();
-        g.strokeStyle = pal.ring; g.lineWidth = 1;
-        for (let r = 8.6; r < 15; r += 0.45) { g.beginPath(); g.arc(cx, cy, r * u, 0, Math.PI * 2); g.stroke(); }
       }
 
       function frame() {
