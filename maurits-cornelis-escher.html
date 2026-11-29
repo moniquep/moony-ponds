@@ -56,7 +56,13 @@
     ul.works span { color: var(--muted); font-size: 0.9rem; }
 
     .note { margin-top: 32px; padding: 14px 16px; border-left: 4px solid var(--b); background: var(--card); border-radius: 0 12px 12px 0; color: var(--muted); font-size: 0.92rem; }
-    a:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+    .lift-art { padding: 0; overflow: hidden; }
+    #lift { display: block; width: 100%; aspect-ratio: 1 / 1; max-height: 78vh; border-radius: 16px 16px 0 0; }
+    .lift-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 12px 14px; border-top: 1px solid var(--line); }
+    .lift-controls label { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 0.95rem; flex: 1; min-width: 180px; }
+    .lift-controls input { flex: 1; accent-color: var(--accent); }
+    .btn { min-width: 88px; padding: 9px 18px; border: 0; border-radius: 999px; background: var(--ink); color: var(--bg); font: inherit; font-weight: 700; cursor: pointer; }
+    a:focus-visible, input:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
   </style>
 </head>
 <body>
@@ -75,6 +81,21 @@
         </label>
       </div>
       <figcaption>A tessellation in the spirit of his regular divisions of the plane. Each tile's bottom edge copies its top edge, and its right edge copies its left, so the tiles fit with no gaps. Drag the slider to change the curve.</figcaption>
+    </figure>
+
+    <h2>Elevators that never arrive</h2>
+    <p>Three glass lifts ride a closed loop of shafts that always seem to go onward and upward, yet end up exactly where they began. It borrows the logic of the Penrose triangle, the figure behind Escher's <i>Waterfall</i>.</p>
+    <figure>
+      <div class="art lift-art">
+        <canvas id="lift" role="img" aria-label="An animated impossible loop of three square shafts, one of them vertical. Three lit lift cars travel around it together, pausing at each corner, and never reach an end."></canvas>
+        <div class="lift-controls">
+          <button class="btn" id="liftToggle" type="button" aria-pressed="false">Pause</button>
+          <label>Speed
+            <input id="liftSpeed" type="range" min="0.3" max="2.5" step="0.1" value="1" aria-label="Animation speed">
+          </label>
+        </div>
+      </div>
+      <figcaption>Two horizontal shafts and one vertical shaft meet at three corners. Two of them are ordinary. At the third, the top of the vertical shaft and the start of the first horizontal shaft are really far apart in space, but they land on the same spot in the picture, so the loop appears to close. The lifts pause at the corners together and then carry on around.</figcaption>
     </figure>
 
     <h2>Life</h2>
@@ -166,6 +187,202 @@
       tile.style.background = `hsl(${40 + t * 170} 75% ${60 - t * 8}%)`;
       strip.appendChild(tile);
     }
+  </script>
+
+  <script>
+    // Impossible elevator loop. Three square shafts (x, y, then z, the vertical one) are drawn in true
+    // isometric projection. The path ends at (L, L, L), which projects onto the start, so the loop looks closed.
+    // The draw order x, y, z, then the start of x again is the one deliberate cheat that hides the seam.
+    (() => {
+      const cv = document.getElementById('lift');
+      const g = cv.getContext('2d');
+      const toggle = document.getElementById('liftToggle');
+      const speedInput = document.getElementById('liftSpeed');
+
+      const L = 10, HW = 0.8, C30 = Math.sqrt(3) / 2;
+      const CAR = 2 * HW;                  // car length: exactly one corner block, so it fills a corner when docked
+      const MOVE = 3.4, DWELL = 1.4, SEG = MOVE + DWELL;
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      let W = 0, H = 0, u = 1, ox = 0, oy = 0, pal;
+      let tsim = 0, playing = !reduced, last = 0;
+
+      const q = new URLSearchParams(location.search);
+      if (q.has('t')) { tsim = parseFloat(q.get('t')) || 0; playing = false; }
+
+      const palette = dark => dark ? {
+        bg: '#13100c', disc: '#1b1812', ring: 'rgba(233,223,201,0.10)',
+        top: '#7a705d', left: '#4a4336', right: '#262119',
+        ink: '#efe6d2', rib: 'rgba(239,230,210,0.22)', hatch: 'rgba(239,230,210,0.20)',
+        glow: '#ffc861', glowEdge: '#ff9f3a', person: '#efe6d2'
+      } : {
+        bg: '#f1e9d8', disc: '#e8dec9', ring: 'rgba(28,24,20,0.10)',
+        top: '#f8f2e4', left: '#cdbf9f', right: '#8f8269',
+        ink: '#1c1814', rib: 'rgba(28,24,20,0.30)', hatch: 'rgba(28,24,20,0.38)',
+        glow: '#ffc861', glowEdge: '#e2872a', person: '#1c1814'
+      };
+
+      function resize() {
+        const r = cv.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        W = r.width; H = r.height;
+        cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        u = Math.min(W / 13.4, H / 14.8);
+        ox = W / 2 - 4.33 * u;             // centre the drawing: x spans about -1.4..10.0, y about -1.6..11.6
+        oy = H / 2 - 5 * u;
+        pal = palette(matchMedia('(prefers-color-scheme: dark)').matches);
+      }
+
+      // Isometric projection of a point in shaft units.
+      const P = (x, y, z) => [ox + (x - y) * C30 * u, oy + ((x + y) * 0.5 - z) * u];
+
+      // Each shaft: axis k, start point O, and the two cross axes whose +faces are visible (i, j).
+      const BEAM = [
+        { k: 0, O: [0, 0, 0], i: 1, j: 2 },   // x shaft: +y face and top
+        { k: 1, O: [L, 0, 0], i: 0, j: 2 },   // y shaft: +x face and top
+        { k: 2, O: [L, L, 0], i: 0, j: 1 }    // z shaft (vertical): +x and +y faces
+      ];
+      const TONE = ['right', 'left', 'top'];   // by the axis a face points along
+
+      function pt(b, a, p, qq) {
+        const r = b.O.slice(); r[b.k] += a; r[b.i] += p; r[b.j] += qq;
+        return P(r[0], r[1], r[2]);
+      }
+      const faceMap = (b, face) => face === 0 ? (a, t) => pt(b, a, HW, t) : (a, t) => pt(b, a, t, HW);
+
+      function poly(pts, fill) {
+        g.beginPath();
+        pts.forEach(([x, y], n) => n ? g.lineTo(x, y) : g.moveTo(x, y));
+        g.closePath();
+        g.fillStyle = fill; g.fill();
+      }
+      function line(a, b, color, w) {
+        g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]);
+        g.strokeStyle = color; g.lineWidth = w; g.stroke();
+      }
+
+      // Car positions along the whole loop (0..3L). All cars dock at corners together.
+      const ease = x => x * x * (3 - 2 * x);
+      function carPos(t, phase) {
+        const tt = ((t + phase) % (3 * SEG) + 3 * SEG) % (3 * SEG);
+        const k = Math.floor(tt / SEG), tau = tt - k * SEG;
+        return tau < MOVE ? k * L + L * ease(tau / MOVE) : (k + 1) * L;
+      }
+
+      // Axis intervals of every car that fall on shaft bi, within [a0, a1].
+      function carSpans(bi) {
+        const out = [];
+        for (let c = 0; c < 3; c++) {
+          const s = carPos(tsim, c * SEG);
+          for (const wrap of [-3 * L, 0, 3 * L]) {
+            const p0 = s - CAR / 2 + wrap - bi * L, p1 = s + CAR / 2 + wrap - bi * L;
+            if (p1 > -HW && p0 < L + HW) out.push([p0, p1]);
+          }
+        }
+        return out;
+      }
+
+      function drawBeam(bi, a0, a1, o = {}) {
+        const b = BEAM[bi], spans = carSpans(bi);
+        for (const face of [0, 1]) {
+          const f = faceMap(b, face), tone = TONE[face === 0 ? b.i : b.j];
+          poly([f(a0, -HW), f(a1, -HW), f(a1, HW), f(a0, HW)], pal[tone]);
+
+          // engraved hatching on the shaded faces
+          const n = tone === 'right' ? 8 : tone === 'left' ? 4 : 0;
+          for (let m = 0; m < n; m++) {
+            const t = -HW + (m + 0.5) * (2 * HW / n);
+            line(f(a0, t), f(a1, t), pal.hatch, 0.8);
+          }
+          // frames every unit along the shaft
+          for (let a = Math.ceil(a0); a <= a1; a++) line(f(a, -HW), f(a, HW), pal.rib, 1);
+
+          // lit car windows
+          const T = HW * 0.72;
+          for (const [p0, p1] of spans) {
+            // The corner block belongs to the next shaft, which draws its own lit windows there.
+            const c0 = Math.max(p0, a0), c1 = Math.min(p1, a1, L - HW);
+            if (c1 - c0 < 0.02) continue;
+            g.save();
+            g.shadowColor = pal.glow; g.shadowBlur = 0.55 * u;
+            poly([f(c0, -T), f(c1, -T), f(c1, T), f(c0, T)], pal.glow);
+            g.restore();
+            for (let m = 1; m < 3; m++) {
+              const mm = p0 + m * (p1 - p0) / 3;
+              if (mm > c0 && mm < c1) line(f(mm, -T), f(mm, T), pal.ink, 1.4);
+            }
+            g.beginPath();
+            [f(c0, -T), f(c1, -T), f(c1, T), f(c0, T)].forEach(([x, y], n2) => n2 ? g.lineTo(x, y) : g.moveTo(x, y));
+            g.closePath(); g.strokeStyle = pal.glowEdge; g.lineWidth = 1.6; g.stroke();
+          }
+
+          // silhouette edges: the two long edges, plus the end caps that are really exposed
+          line(f(a0, -HW), f(a1, -HW), pal.ink, 1.8);
+          line(f(a0, HW), f(a1, HW), pal.ink, 1.8);
+          if (o.capStart) line(f(a0, -HW), f(a0, HW), pal.ink, 1.8);
+          if (o.capEnd) line(f(a1, -HW), f(a1, HW), pal.ink, 1.8);
+        }
+        if (o.topCap) {
+          const c = [pt(b, a1, -HW, -HW), pt(b, a1, HW, -HW), pt(b, a1, HW, HW), pt(b, a1, -HW, HW)];
+          poly(c, pal.top);
+          g.beginPath(); c.forEach(([x, y], n2) => n2 ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath();
+          g.strokeStyle = pal.ink; g.lineWidth = 1.8; g.stroke();
+        }
+      }
+
+      // A small figure strolling along the top of a shaft.
+      function walker(x, y, z, bob) {
+        const [bx, by] = P(x, y, z), s = u;
+        g.fillStyle = pal.person;
+        g.beginPath(); g.ellipse(bx, by - 1.05 * s - bob, 0.16 * s, 0.18 * s, 0, 0, Math.PI * 2); g.fill();
+        g.beginPath();
+        g.moveTo(bx - 0.2 * s, by); g.lineTo(bx - 0.13 * s, by - 0.88 * s - bob);
+        g.lineTo(bx + 0.13 * s, by - 0.88 * s - bob); g.lineTo(bx + 0.2 * s, by);
+        g.closePath(); g.fill();
+      }
+
+      function background() {
+        g.fillStyle = pal.bg; g.fillRect(0, 0, W, H);
+        const cx = ox + 4.33 * u, cy = oy + 5 * u;
+        g.fillStyle = pal.disc; g.beginPath(); g.arc(cx, cy, 8.2 * u, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = pal.ring; g.lineWidth = 1;
+        for (let r = 8.6; r < 15; r += 0.45) { g.beginPath(); g.arc(cx, cy, r * u, 0, Math.PI * 2); g.stroke(); }
+      }
+
+      function frame() {
+        background();
+        const bob = a => Math.abs(Math.sin(a)) * 0.06 * u;
+        drawBeam(0, -HW, L + HW);                                   // x shaft
+        const wx = 5 + 2.4 * Math.sin(tsim * 0.22);
+        walker(wx, 0, HW, bob(tsim * 4));
+        drawBeam(1, -HW, L + HW, { capStart: true });               // y shaft
+        const wy = 5 + 2.4 * Math.sin(tsim * 0.19 + 1.7);
+        walker(L, wy, HW, bob(tsim * 3.6));
+        drawBeam(2, -HW, L + HW, { capStart: true, capEnd: true, topCap: true });   // vertical shaft
+        drawBeam(0, -HW, HW + 1.2, { capStart: true });             // start of x drawn last: hides the seam
+      }
+
+      function tick(now) {
+        const dt = Math.min((now - last) / 1000, 0.1); last = now;
+        if (playing) tsim += dt * parseFloat(speedInput.value);
+        frame();
+        requestAnimationFrame(tick);
+      }
+
+      toggle.addEventListener('click', () => {
+        playing = !playing;
+        toggle.textContent = playing ? 'Pause' : 'Play';
+        toggle.setAttribute('aria-pressed', String(!playing));
+      });
+      toggle.textContent = playing ? 'Pause' : 'Play';
+      toggle.setAttribute('aria-pressed', String(!playing));
+
+      new ResizeObserver(() => { resize(); frame(); }).observe(cv);
+      matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { resize(); frame(); });
+      resize(); frame();
+      requestAnimationFrame(t => { last = t; tick(t); });
+    })();
   </script>
 </body>
 </html>
