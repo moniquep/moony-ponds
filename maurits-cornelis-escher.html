@@ -57,7 +57,7 @@
 
     .note { margin-top: 32px; padding: 14px 16px; border-left: 4px solid var(--b); background: var(--card); border-radius: 0 12px 12px 0; color: var(--muted); font-size: 0.92rem; }
     .lift-art { padding: 0; overflow: hidden; }
-    #lift { display: block; width: 100%; aspect-ratio: 1 / 1; max-height: 78vh; border-radius: 16px 16px 0 0; }
+    #lift { display: block; background: #191970; width: 100%; aspect-ratio: 1 / 1; max-height: 78vh; border-radius: 16px 16px 0 0; }
     .lift-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 12px 14px; border-top: 1px solid var(--line); }
     .lift-controls label { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 0.95rem; flex: 1; min-width: 180px; }
     .lift-controls input { flex: 1; accent-color: var(--accent); }
@@ -218,12 +218,12 @@
       if (q.has('t')) { tsim = parseFloat(q.get('t')) || 0; playing = false; }
 
       const palette = dark => dark ? {
-        bg: '#13100c', disc: '#1b1812', ring: 'rgba(233,223,201,0.10)',
+        bg: '#191970', disc: '#22228c', ring: 'rgba(200,210,255,0.10)',
         top: '#7a705d', left: '#4a4336', right: '#262119',
         ink: '#efe6d2', rib: 'rgba(239,230,210,0.22)', hatch: 'rgba(239,230,210,0.20)',
         glow: '#ffc861', glowEdge: '#ff9f3a', person: '#efe6d2'
       } : {
-        bg: '#f1e9d8', disc: '#e8dec9', ring: 'rgba(28,24,20,0.10)',
+        bg: '#191970', disc: '#22228c', ring: 'rgba(200,210,255,0.10)',
         top: '#f8f2e4', left: '#cdbf9f', right: '#8f8269',
         ink: '#1c1814', rib: 'rgba(28,24,20,0.30)', hatch: 'rgba(28,24,20,0.38)',
         glow: '#ffc861', glowEdge: '#e2872a', person: '#1c1814'
