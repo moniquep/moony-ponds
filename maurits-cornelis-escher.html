@@ -61,6 +61,12 @@
     .lift-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 12px 14px; border-top: 1px solid var(--line); }
     .lift-controls label { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 0.95rem; flex: 1; min-width: 180px; }
     .lift-controls input { flex: 1; accent-color: var(--accent); }
+    /* Full screen: native fullscreen where available, otherwise a fixed overlay (iPhone Safari). */
+    .lift-art:fullscreen, .lift-art.is-full { display: flex; flex-direction: column; background: var(--card); border: 0; border-radius: 0; }
+    .lift-art.is-full { position: fixed; inset: 0; z-index: 100; }
+    .lift-art:fullscreen #lift, .lift-art.is-full #lift { flex: 1; min-height: 0; width: 100%; height: auto; aspect-ratio: auto; max-height: none; border-radius: 0; }
+    .lift-art:fullscreen .lift-controls, .lift-art.is-full .lift-controls { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+    body.lift-lock { overflow: hidden; }
     .btn { min-width: 88px; padding: 9px 18px; border: 0; border-radius: 999px; background: var(--ink); color: var(--bg); font: inherit; font-weight: 700; cursor: pointer; }
     a:focus-visible, input:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
   </style>
@@ -93,6 +99,7 @@
           <label>Speed
             <input id="liftSpeed" type="range" min="0.3" max="2.5" step="0.1" value="1" aria-label="Animation speed">
           </label>
+          <button class="btn" id="liftFull" type="button" aria-pressed="false">Full screen</button>
         </div>
       </div>
       <figcaption>Two horizontal shafts and one vertical shaft meet at three corners. Two of them are ordinary. At the third, the top of the vertical shaft and the start of the first horizontal shaft are really far apart in space, but they land on the same spot in the picture, so the loop appears to close. The lifts pause at the corners together and then carry on around.</figcaption>
@@ -377,6 +384,30 @@
       });
       toggle.textContent = playing ? 'Pause' : 'Play';
       toggle.setAttribute('aria-pressed', String(!playing));
+
+      // Full screen: the whole panel (canvas and controls) goes full screen so the controls stay usable.
+      const panel = cv.parentElement, fullBtn = document.getElementById('liftFull');
+      const nativeFS = !!(panel.requestFullscreen && document.fullscreenEnabled);
+      const isFull = () => document.fullscreenElement === panel || panel.classList.contains('is-full');
+      function syncFull() {
+        const on = isFull();
+        fullBtn.textContent = on ? 'Exit full screen' : 'Full screen';
+        fullBtn.setAttribute('aria-pressed', String(on));
+        resize(); frame();
+      }
+      function setFull(on) {
+        if (nativeFS) {
+          if (on) panel.requestFullscreen().catch(() => {});
+          else if (document.fullscreenElement) document.exitFullscreen();
+        } else {
+          panel.classList.toggle('is-full', on);
+          document.body.classList.toggle('lift-lock', on);
+          syncFull();
+        }
+      }
+      fullBtn.addEventListener('click', () => setFull(!isFull()));
+      document.addEventListener('fullscreenchange', syncFull);
+      document.addEventListener('keydown', e => { if (e.key === 'Escape' && !nativeFS && isFull()) setFull(false); });
 
       new ResizeObserver(() => { resize(); frame(); }).observe(cv);
       matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { resize(); frame(); });
