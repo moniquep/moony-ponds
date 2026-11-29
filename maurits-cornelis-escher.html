@@ -221,12 +221,12 @@
         bg: '#191970', disc: '#22228c', ring: 'rgba(200,210,255,0.10)',
         top: '#7a705d', left: '#4a4336', right: '#262119',
         ink: '#efe6d2', rib: 'rgba(239,230,210,0.22)', hatch: 'rgba(239,230,210,0.20)',
-        glow: '#ffc861', glowEdge: '#ff9f3a', person: '#efe6d2'
+        glow: '#ffc861', glowEdge: '#ff9f3a', person: '#efe6d2', bezel: '#3f3f40'
       } : {
         bg: '#191970', disc: '#22228c', ring: 'rgba(200,210,255,0.10)',
         top: '#f8f2e4', left: '#cdbf9f', right: '#8f8269',
         ink: '#1c1814', rib: 'rgba(28,24,20,0.30)', hatch: 'rgba(28,24,20,0.38)',
-        glow: '#ffc861', glowEdge: '#e2872a', person: '#1c1814'
+        glow: '#ffc861', glowEdge: '#e2872a', person: '#1c1814', bezel: '#3f3f40'
       };
 
       function resize() {
@@ -290,11 +290,202 @@
         return out;
       }
 
+      // ---- "Chromatic metal" surface shader ------------------------------------------------------------
+      // A WebGL2 port of the Figma "Chromatic metal" effect (same noise, gradient, RGB-split and edge maths,
+      // and the same settings as the Figma node). The Figma original is WebGPU and works on a rendered input
+      // layer; here the blurred shape mask is computed analytically for a flat rectangle instead.
+      // The noise tiles every 8 units in x and z, so phase and evolution both loop seamlessly.
+      const GL_VERT = `#version 300 es
+        void main() {
+          vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+          gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+        }`;
+      const GL_FRAG = `#version 300 es
+        precision highp float;
+        out vec4 outColor;
+        uniform vec2 uSize;
+        uniform float uSigma, uHeight, uChroma, uScale, uStretch, uAngle, uOffset, uRepeats, uPhase, uEvo;
+        uniform vec4 uCol[8];
+        uniform float uPos[8];
+        uniform int uCount;
+        const float TILE = 8.0;
+
+        float hash3(vec3 p) {
+          p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+          p += dot(p, p.yxz + 33.33);
+          return fract((p.x + p.y) * p.z);
+        }
+        float wrapT(float v) { return v - floor(v / TILE) * TILE; }
+        float noise3(vec3 p) {
+          vec3 i = floor(p), f = fract(p), s = f * f * (3.0 - 2.0 * f);
+          float x0 = wrapT(i.x), x1 = wrapT(i.x + 1.0), z0 = wrapT(i.z), z1 = wrapT(i.z + 1.0);
+          float y0 = i.y, y1 = i.y + 1.0;
+          return mix(
+            mix(mix(hash3(vec3(x0, y0, z0)), hash3(vec3(x1, y0, z0)), s.x),
+                mix(hash3(vec3(x0, y1, z0)), hash3(vec3(x1, y1, z0)), s.x), s.y),
+            mix(mix(hash3(vec3(x0, y0, z1)), hash3(vec3(x1, y0, z1)), s.x),
+                mix(hash3(vec3(x0, y1, z1)), hash3(vec3(x1, y1, z1)), s.x), s.y),
+            s.z);
+        }
+        float heightAt(vec3 np, float hi, float em, float eps) {
+          float n = noise3(np);
+          float dnx = noise3(np + vec3(eps, 0.0, 0.0)) - noise3(np - vec3(eps, 0.0, 0.0));
+          float dny = noise3(np + vec3(0.0, eps, 0.0)) - noise3(np - vec3(0.0, eps, 0.0));
+          return mix(0.5, n * em, hi) + (dnx + dny) * 0.5 * hi * 0.3;
+        }
+        vec4 ramp(float t) {
+          if (uCount == 0) return vec4(0.0);
+          if (uCount == 1 || t <= uPos[0]) return uCol[0];
+          int last = uCount - 1;
+          if (t >= uPos[last]) return uCol[last];
+          for (int i = 0; i < 7; i++) {
+            if (i >= last) break;
+            float p1 = uPos[i + 1];
+            if (t <= p1) {
+              float p0 = uPos[i];
+              return mix(uCol[i], uCol[i + 1], (t - p0) / max(p1 - p0, 1e-5));
+            }
+          }
+          return uCol[last];
+        }
+        vec4 aaLookup(float rawH, float offset) {
+          float shifted = rawH + offset, wrapped = fract(shifted);
+          float fw = max(fwidth(shifted), 1e-5);
+          float blend = clamp(min(wrapped, 1.0 - wrapped) / (fw * 1.5), 0.0, 1.0);
+          float other = wrapped > 0.5 ? wrapped - 1.0 : wrapped + 1.0;
+          return mix(ramp(clamp(other, 0.0, 1.0)), ramp(wrapped), blend);
+        }
+        // Gaussian-blurred step edge, so the mask fades in from each side like the blurred alpha in the original.
+        float phi(float x) { x = clamp(x, -6.0, 6.0); return 0.5 * (1.0 + tanh(0.7978845608 * (x + 0.044715 * x * x * x))); }
+
+        void main() {
+          vec2 p = vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y);
+          float hi = uHeight / 100.0, chroma = uChroma / 1000.0;
+          float scale = max(0.01, uScale / 100.0), sy = max(0.01, uStretch / 100.0);
+          float goff = uOffset / 100.0, phaseX = uPhase / 100.0 * TILE, evoZ = uEvo / 100.0 * TILE;
+          float a = radians(uAngle), ca = cos(a), sa = sin(a);
+
+          vec2 uv = p / uSize.y;                       // measured in surface widths so the noise stays round
+          vec2 ctr = vec2(0.5 * uSize.x / uSize.y, 0.5);
+          vec2 c = uv - ctr;
+          vec2 ru = vec2(c.x * ca - c.y * sa, c.x * sa + c.y * ca) + ctr;
+
+          float em = phi(p.x / uSigma) * phi((uSize.x - p.x) / uSigma) * phi(p.y / uSigma) * phi((uSize.y - p.y) / uSigma);
+          vec3 nb = vec3(ru.x / scale + phaseX, ru.y / scale / sy, 0.37 + evoZ);
+          float eps = 0.005 / scale;
+          float nx = noise3(nb + vec3(eps, 0.0, 0.0)) - noise3(nb - vec3(eps, 0.0, 0.0));
+          float ny = noise3(nb + vec3(0.0, eps, 0.0)) - noise3(nb - vec3(0.0, eps, 0.0));
+          float hC = mix(0.5, noise3(nb) * em, hi) + (nx + ny) * 0.5 * hi * 0.3;
+          vec2 shift = normalize(vec2(nx, ny) + vec2(1e-6)) * chroma;
+
+          float hR = clamp(heightAt(nb + vec3(shift, 0.0), hi, em, eps), 0.0, 1.0);
+          float hG = clamp(hC, 0.0, 1.0);
+          float hB = clamp(heightAt(nb - vec3(shift, 0.0), hi, em, eps), 0.0, 1.0);
+
+          float reps = max(1.0, floor(uRepeats + 0.5));
+          float dR = fwidth(hR) * reps, dG = fwidth(hG) * reps, dB = fwidth(hB) * reps;
+          vec4 aR = vec4(0.0), aG = vec4(0.0), aB = vec4(0.0);
+          for (int s = 0; s < 4; s++) {
+            float j = (float(s) + 0.5) / 4.0 - 0.5;
+            aR += aaLookup(hR * reps + j * dR, goff);
+            aG += aaLookup(hG * reps + j * dG, goff);
+            aB += aaLookup(hB * reps + j * dB, goff);
+          }
+          vec3 rgb = vec3(aR.r, aG.g, aB.b) * 0.25;
+          float alpha = smoothstep(0.45, 0.55, em);
+          outColor = vec4(rgb * alpha, alpha);
+        }`;
+
+      // Settings copied from the Figma node (Rectangle 1): depth 100, RGB split 10, scale 50, stretch 200,
+      // angle 30, repeats 2, rounding 7.5, and its white and slate gradient.
+      const FX = (() => {
+        try {
+          const cvs = document.createElement('canvas');
+          const gl = cvs.getContext('webgl2', { premultipliedAlpha: true, antialias: false, alpha: true });
+          if (!gl) return null;
+          const compile = (type, src) => {
+            const sh = gl.createShader(type);
+            gl.shaderSource(sh, src); gl.compileShader(sh);
+            if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+            return sh;
+          };
+          const prog = gl.createProgram();
+          gl.attachShader(prog, compile(gl.VERTEX_SHADER, GL_VERT));
+          gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, GL_FRAG));
+          gl.linkProgram(prog);
+          if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+          gl.useProgram(prog);
+          const U = {};
+          ['uSize', 'uSigma', 'uHeight', 'uChroma', 'uScale', 'uStretch', 'uAngle', 'uOffset', 'uRepeats', 'uPhase', 'uEvo',
+           'uCol', 'uPos', 'uCount'].forEach(n => { U[n] = gl.getUniformLocation(prog, n); });
+
+          const stops = [
+            [0.18, 1.0, 1.0, 1.0], [0.43, 0.278, 0.302, 0.329], [0.43, 1.0, 1.0, 1.0], [0.55, 1.0, 1.0, 1.0],
+            [0.55, 0.247, 0.247, 0.251], [0.70, 0.247, 0.247, 0.251], [0.70, 1.0, 1.0, 1.0]
+          ];
+          const cols = new Float32Array(32), pos = new Float32Array(8);
+          stops.forEach((s, i) => { pos[i] = s[0]; cols.set([s[1], s[2], s[3], 1], i * 4); });
+          gl.uniform4fv(U.uCol, cols); gl.uniform1fv(U.uPos, pos); gl.uniform1i(U.uCount, stops.length);
+          gl.uniform1f(U.uHeight, 100); gl.uniform1f(U.uChroma, 10); gl.uniform1f(U.uScale, 50);
+          gl.uniform1f(U.uStretch, 200); gl.uniform1f(U.uAngle, 30); gl.uniform1f(U.uOffset, 0);
+          gl.uniform1f(U.uRepeats, 2);
+          gl.clearColor(0, 0, 0, 0);
+
+          return {
+            canvas: cvs,
+            draw(w, h, sigma, phase, evo) {
+              if (cvs.width !== w || cvs.height !== h) { cvs.width = w; cvs.height = h; }
+              gl.viewport(0, 0, w, h);
+              gl.uniform2f(U.uSize, w, h);
+              gl.uniform1f(U.uSigma, sigma); gl.uniform1f(U.uPhase, phase); gl.uniform1f(U.uEvo, evo);
+              gl.clear(gl.COLOR_BUFFER_BIT);
+              gl.drawArrays(gl.TRIANGLES, 0, 3);
+            }
+          };
+        } catch (err) {
+          console.warn('Chromatic shader unavailable, using flat top surfaces:', err.message);
+          return null;
+        }
+      })();
+
+      // One shader image per horizontal shaft, each with its own phase so they do not match.
+      const SURF = [document.createElement('canvas'), document.createElement('canvas')];
+      let SW = 1, SH = 1;
+      function prepSurfaces() {
+        if (!FX) return;
+        const ppu = Math.max(48, Math.min(120, Math.round(u * (window.devicePixelRatio || 1) * 0.9)));
+        SW = Math.round((L + 2 * HW) * ppu); SH = Math.round(2 * HW * ppu);
+        SURF.forEach((s, i) => {
+          FX.draw(SW, SH, SH * 0.08, (tsim * 4 + i * 37) % 100, (tsim * 3 + i * 53) % 100);
+          if (s.width !== SW || s.height !== SH) { s.width = SW; s.height = SH; }
+          const sc = s.getContext('2d');
+          sc.clearRect(0, 0, SW, SH); sc.drawImage(FX.canvas, 0, 0);
+        });
+      }
+
+      // Paint the shader onto a shaft's upward-facing surface. The mapping is an exact affine transform
+      // because the isometric projection keeps parallel lines parallel.
+      function topSurface(bi, a0, a1, bezel = true) {
+        const f = faceMap(BEAM[bi], 1), A0 = -HW, A1 = L + HW;
+        const o = f(A0, -HW), ex = f(A1, -HW), ey = f(A0, HW);
+        g.save();
+        g.beginPath();
+        [f(a0, -HW), f(a1, -HW), f(a1, HW), f(a0, HW)].forEach(([x, y], n) => n ? g.lineTo(x, y) : g.moveTo(x, y));
+        g.closePath();
+        if (bezel) { g.fillStyle = pal.bezel; g.fill(); }   // skipped on the seam redraw so no double edge shows
+        g.clip();
+        g.transform((ex[0] - o[0]) / SW, (ex[1] - o[1]) / SW, (ey[0] - o[0]) / SH, (ey[1] - o[1]) / SH, o[0], o[1]);
+        g.drawImage(SURF[bi], 0, 0);
+        g.restore();
+      }
+
       function drawBeam(bi, a0, a1, o = {}) {
         const b = BEAM[bi], spans = carSpans(bi);
         for (const face of [0, 1]) {
           const f = faceMap(b, face), tone = TONE[face === 0 ? b.i : b.j];
-          poly([f(a0, -HW), f(a1, -HW), f(a1, HW), f(a0, HW)], pal[tone]);
+          const shaded = FX && tone === 'top';           // the upward-facing surface gets the chromatic shader
+          if (shaded) topSurface(bi, a0, a1, !o.redraw);
+          else poly([f(a0, -HW), f(a1, -HW), f(a1, HW), f(a0, HW)], pal[tone]);
 
           // engraved hatching on the shaded faces
           const n = tone === 'right' ? 8 : tone === 'left' ? 4 : 0;
@@ -303,7 +494,7 @@
             line(f(a0, t), f(a1, t), pal.hatch, 0.8);
           }
           // frames every unit along the shaft
-          for (let a = Math.ceil(a0); a <= a1; a++) line(f(a, -HW), f(a, HW), pal.rib, 1);
+          if (!shaded) for (let a = Math.ceil(a0); a <= a1; a++) line(f(a, -HW), f(a, HW), pal.rib, 1);
 
           // lit car windows
           const T = HW * 0.72;
@@ -332,7 +523,7 @@
         }
         if (o.topCap) {
           const c = [pt(b, a1, -HW, -HW), pt(b, a1, HW, -HW), pt(b, a1, HW, HW), pt(b, a1, -HW, HW)];
-          poly(c, pal.top);
+          poly(c, FX ? pal.bezel : pal.top);
           g.beginPath(); c.forEach(([x, y], n2) => n2 ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath();
           g.strokeStyle = pal.ink; g.lineWidth = 1.8; g.stroke();
         }
@@ -358,6 +549,7 @@
       }
 
       function frame() {
+        prepSurfaces();
         background();
         const bob = a => Math.abs(Math.sin(a)) * 0.06 * u;
         drawBeam(0, -HW, L + HW);                                   // x shaft
@@ -367,7 +559,7 @@
         const wy = 5 + 2.4 * Math.sin(tsim * 0.19 + 1.7);
         walker(L, wy, HW, bob(tsim * 3.6));
         drawBeam(2, -HW, L + HW, { capStart: true, capEnd: true, topCap: true });   // vertical shaft
-        drawBeam(0, -HW, HW + 1.2, { capStart: true });             // start of x drawn last: hides the seam
+        drawBeam(0, -HW, HW + 1.2, { capStart: true, redraw: true });   // start of x drawn last: hides the seam
       }
 
       function tick(now) {
