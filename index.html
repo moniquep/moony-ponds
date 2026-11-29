@@ -3,8 +3,121 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title></title>
+  <title>Shape Masonry</title>
+  <style>
+    :root {
+      --bg: #f6f3ee;
+      --ink: #1f1b16;
+      --gap: 14px;
+      --c1: #ef476f;
+      --c2: #ffd166;
+      --c3: #06d6a0;
+      --c4: #118ab2;
+      --c5: #8338ec;
+      --c6: #fb5607;
+      --c7: #3a86ff;
+      --c8: #2a9d8f;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #16130f; --ink: #f6f3ee; }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 32px 16px 64px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    h1 {
+      margin: 0 auto 24px;
+      max-width: 1100px;
+      font-size: clamp(1.5rem, 4vw, 2.25rem);
+      letter-spacing: -0.02em;
+    }
+    .masonry {
+      max-width: 1100px;
+      margin: 0 auto;
+      column-count: 4;
+      column-gap: var(--gap);
+    }
+    @media (max-width: 900px) { .masonry { column-count: 3; } }
+    @media (max-width: 600px) { .masonry { column-count: 2; } }
+
+    .tile {
+      display: grid;
+      place-items: center;
+      width: 100%;
+      margin: 0 0 var(--gap);
+      break-inside: avoid;
+      background: var(--c);
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.95rem;
+      text-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+      transition: transform 0.25s ease, filter 0.25s ease;
+    }
+    .tile:hover { transform: scale(1.04) rotate(-1deg); filter: brightness(1.08); }
+    @media (prefers-reduced-motion: reduce) {
+      .tile { transition: none; }
+      .tile:hover { transform: none; }
+    }
+    .tile span { padding: 0 12%; text-align: center; }
+
+    /* Each shape: an aspect ratio (drives masonry height) plus a clip-path. */
+    .circle        { --c: var(--c1); aspect-ratio: 1 / 1;     border-radius: 50%; }
+    .triangle      { --c: var(--c2); aspect-ratio: 1 / 0.9;   clip-path: polygon(50% 0, 100% 100%, 0 100%); color: #3a2b00; text-shadow: none; padding-top: 30%; }
+    .hexagon       { --c: var(--c3); aspect-ratio: 1 / 0.88;  clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%); }
+    .diamond       { --c: var(--c4); aspect-ratio: 1 / 1.25;  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+    .arch          { --c: var(--c5); aspect-ratio: 1 / 1.45;  border-radius: 999px 999px 8px 8px; }
+    .pill          { --c: var(--c6); aspect-ratio: 2.4 / 1;   border-radius: 999px; }
+    .star          { --c: var(--c2); aspect-ratio: 1 / 1;     clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); color: #3a2b00; text-shadow: none; }
+    .cross         { --c: var(--c1); aspect-ratio: 1 / 1;     clip-path: polygon(35% 0, 65% 0, 65% 35%, 100% 35%, 100% 65%, 65% 65%, 65% 100%, 35% 100%, 35% 65%, 0 65%, 0 35%, 35% 35%); }
+    .octagon       { --c: var(--c8); aspect-ratio: 1 / 1.1;   clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); }
+    .parallelogram { --c: var(--c7); aspect-ratio: 2 / 1;     clip-path: polygon(22% 0, 100% 0, 78% 100%, 0 100%); }
+    .pentagon      { --c: var(--c5); aspect-ratio: 1 / 0.95;  clip-path: polygon(50% 0, 100% 38%, 82% 100%, 18% 100%, 0 38%); }
+    .blob          { --c: var(--c3); aspect-ratio: 1 / 1.15;  border-radius: 62% 38% 46% 54% / 55% 62% 38% 45%; color: #04332a; text-shadow: none; }
+    .leaf          { --c: var(--c8); aspect-ratio: 1 / 1.3;   border-radius: 0 100% 0 100%; }
+    .trapezoid     { --c: var(--c6); aspect-ratio: 1.6 / 1;   clip-path: polygon(18% 0, 82% 0, 100% 100%, 0 100%); }
+    .semicircle    { --c: var(--c4); aspect-ratio: 2 / 1;     border-radius: 999px 999px 0 0; }
+    .chevron       { --c: var(--c1); aspect-ratio: 1 / 1.2;   clip-path: polygon(0 0, 60% 0, 100% 50%, 60% 100%, 0 100%, 40% 50%); padding-left: 28%; }
+    .arrow         { --c: var(--c7); aspect-ratio: 1.9 / 1;   clip-path: polygon(0 28%, 60% 28%, 60% 0, 100% 50%, 60% 100%, 60% 72%, 0 72%); }
+    .heart         { --c: var(--c1); aspect-ratio: 1 / 0.95;  clip-path: polygon(50% 100%, 8% 58%, 0 36%, 6% 15%, 22% 2%, 40% 4%, 50% 20%, 60% 4%, 78% 2%, 94% 15%, 100% 36%, 92% 58%); }
+    .tall-rect     { --c: var(--c5); aspect-ratio: 1 / 1.7;   border-radius: 14px; }
+    .ticket        { --c: var(--c2); aspect-ratio: 1.5 / 1;   clip-path: polygon(0 0, 100% 0, 100% 38%, 94% 50%, 100% 62%, 100% 100%, 0 100%, 0 62%, 6% 50%, 0 38%); color: #3a2b00; text-shadow: none; }
+    .squircle      { --c: var(--c3); aspect-ratio: 1 / 1.1;   border-radius: 32%; color: #04332a; text-shadow: none; }
+    .tag           { --c: var(--c6); aspect-ratio: 1 / 1.35;  clip-path: polygon(0 0, 100% 0, 100% 85%, 50% 100%, 0 85%); }
+    .bevel         { --c: var(--c4); aspect-ratio: 1.3 / 1;   clip-path: polygon(0 18%, 18% 0, 100% 0, 100% 82%, 82% 100%, 0 100%); }
+    .drop          { --c: var(--c7); aspect-ratio: 1 / 1.3;   border-radius: 0 50% 50% 50%; }
+  </style>
 </head>
 <body>
+  <h1>Shape Masonry</h1>
+  <main class="masonry" aria-label="Masonry grid of shapes">
+    <div class="tile circle"><span>Circle</span></div>
+    <div class="tile tall-rect"><span>Tall rectangle</span></div>
+    <div class="tile triangle"><span>Triangle</span></div>
+    <div class="tile pill"><span>Pill</span></div>
+    <div class="tile hexagon"><span>Hexagon</span></div>
+    <div class="tile arch"><span>Arch</span></div>
+    <div class="tile star"><span>Star</span></div>
+    <div class="tile parallelogram"><span>Parallelogram</span></div>
+    <div class="tile diamond"><span>Diamond</span></div>
+    <div class="tile cross"><span>Cross</span></div>
+    <div class="tile blob"><span>Blob</span></div>
+    <div class="tile semicircle"><span>Semicircle</span></div>
+    <div class="tile octagon"><span>Octagon</span></div>
+    <div class="tile leaf"><span>Leaf</span></div>
+    <div class="tile trapezoid"><span>Trapezoid</span></div>
+    <div class="tile pentagon"><span>Pentagon</span></div>
+    <div class="tile heart"><span>Heart</span></div>
+    <div class="tile chevron"><span>Chevron</span></div>
+    <div class="tile arrow"><span>Arrow</span></div>
+    <div class="tile squircle"><span>Squircle</span></div>
+    <div class="tile ticket"><span>Ticket</span></div>
+    <div class="tile tag"><span>Tag</span></div>
+    <div class="tile bevel"><span>Bevel</span></div>
+    <div class="tile drop"><span>Drop</span></div>
+  </main>
 </body>
 </html>
