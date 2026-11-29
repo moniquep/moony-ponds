@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Maurits Cornelis Escher</title>
+  <style>
+    :root {
+      --bg: #f6f3ee;
+      --ink: #1f1b16;
+      --muted: #6b6258;
+      --card: #ffffff;
+      --line: #d9d2c7;
+      --a: #118ab2;
+      --b: #ffd166;
+      --accent: #ef476f;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #16130f; --ink: #f6f3ee; --muted: #b3aa9d; --card: #231f1a; --line: #3a342c; --a: #3fb6dd; --b: #e8b94a; }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px 16px 72px;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.55;
+    }
+    main { max-width: 760px; margin: 0 auto; }
+    .back { display: inline-block; margin-bottom: 20px; color: inherit; font-weight: 600; }
+    h1 { margin: 0 0 4px; font-size: clamp(1.8rem, 6vw, 2.75rem); line-height: 1.1; letter-spacing: -0.02em; }
+    .dates { margin: 0 0 24px; color: var(--muted); font-weight: 600; }
+    h2 { margin: 40px 0 10px; font-size: 1.35rem; letter-spacing: -0.01em; }
+    p { margin: 0 0 14px; }
+
+    figure { margin: 24px 0; }
+    .art { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px; }
+    figcaption { margin-top: 8px; color: var(--muted); font-size: 0.9rem; }
+    svg { display: block; width: 100%; height: auto; border-radius: 8px; }
+
+    .control { display: flex; align-items: center; gap: 12px; margin-top: 10px; font-weight: 600; font-size: 0.95rem; }
+    .control input { flex: 1; accent-color: var(--accent); }
+
+    .strip { display: flex; gap: 4px; align-items: center; justify-content: space-between; }
+    .strip i { flex: 1; aspect-ratio: 1; display: block; }
+
+    ol.timeline { list-style: none; margin: 0; padding: 0; border-left: 3px solid var(--line); }
+    ol.timeline li { position: relative; padding: 0 0 18px 20px; }
+    ol.timeline li::before { content: ""; position: absolute; left: -9px; top: 7px; width: 15px; height: 15px; border-radius: 50%; background: var(--accent); border: 3px solid var(--bg); }
+    ol.timeline b { display: block; font-variant-numeric: tabular-nums; }
+
+    ul.works { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+    ul.works li { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+    ul.works b { display: block; }
+    ul.works span { color: var(--muted); font-size: 0.9rem; }
+
+    .note { margin-top: 32px; padding: 14px 16px; border-left: 4px solid var(--b); background: var(--card); border-radius: 0 12px 12px 0; color: var(--muted); font-size: 0.92rem; }
+    a:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+  </style>
+</head>
+<body>
+  <main>
+    <a class="back" href="index.html">&larr; Back to shapes</a>
+    <h1>Maurits Cornelis Escher</h1>
+    <p class="dates">17 June 1898 &ndash; 27 March 1972 &middot; Dutch graphic artist</p>
+
+    <p>M. C. Escher made woodcuts, lithographs and mezzotints that look like mathematics: surfaces that repeat without gaps, staircases that climb forever, and hands that draw each other into being. He was not a trained mathematician, but he read about geometry closely and worked with mathematicians who shared his curiosity.</p>
+
+    <figure>
+      <div class="art">
+        <svg id="tess" viewBox="0 0 640 320" role="img" aria-label="A repeating pattern of interlocking blue and yellow tiles with curved edges"></svg>
+        <label class="control">Bend the edges
+          <input id="bend" type="range" min="0" max="34" value="22">
+        </label>
+      </div>
+      <figcaption>A tessellation in the spirit of his regular divisions of the plane. Each tile's bottom edge copies its top edge, and its right edge copies its left, so the tiles fit with no gaps. Drag the slider to change the curve.</figcaption>
+    </figure>
+
+    <h2>Life</h2>
+    <ol class="timeline">
+      <li><b>1898</b>Born in Leeuwarden in the Netherlands.</li>
+      <li><b>1919</b>Begins studying at the School for Architecture and Decorative Arts in Haarlem, and moves from architecture to graphic art under Samuel Jessurun de Mesquita.</li>
+      <li><b>1922</b>Visits the Alhambra in Granada, Spain. Its tiled walls stay with him for decades.</li>
+      <li><b>1923&ndash;1935</b>Lives and works in Italy, drawing landscapes and towns.</li>
+      <li><b>1935</b>Leaves Italy for Switzerland. He later lives in Belgium (1937) and settles in Baarn in the Netherlands (1941).</li>
+      <li><b>1936</b>Returns to the Alhambra and the Mezquita in C&oacute;rdoba. Soon after, tessellations become a central subject of his work.</li>
+      <li><b>1972</b>Dies in Hilversum, aged 73.</li>
+    </ol>
+
+    <figure>
+      <div class="art"><div class="strip" id="strip" role="img" aria-label="A row of tiles that gradually change from squares to tilted circles while the colour shifts"></div></div>
+      <figcaption>A gradual change from one shape to another, a theme he explored in his metamorphosis prints.</figcaption>
+    </figure>
+
+    <h2>Ideas he kept returning to</h2>
+    <p><b>Tessellation.</b> Shapes that interlock to cover a surface, often turning into birds, fish or lizards.</p>
+    <p><b>Impossible structures.</b> Buildings and staircases that look sound in every part and cannot exist as a whole. He was inspired in part by the impossible staircase published by Lionel and Roger Penrose.</p>
+    <p><b>Infinity.</b> Patterns that shrink toward an edge or loop back on themselves. His Circle Limit prints were prompted by a diagram from the geometer H. S. M. Coxeter.</p>
+    <p><b>Reflection and perspective.</b> Mirrored spheres, flipped viewpoints and rooms where up and down trade places.</p>
+
+    <h2>Works to look up</h2>
+    <ul class="works">
+      <li><b>Hand with Reflecting Sphere</b><span>1935</span></li>
+      <li><b>Day and Night</b><span>1938</span></li>
+      <li><b>Drawing Hands</b><span>1948</span></li>
+      <li><b>Relativity</b><span>1953</span></li>
+      <li><b>Print Gallery</b><span>1956</span></li>
+      <li><b>Belvedere</b><span>1958</span></li>
+      <li><b>Ascending and Descending</b><span>1960</span></li>
+      <li><b>Waterfall</b><span>1961</span></li>
+    </ul>
+
+    <p class="note">Escher's artworks are still protected by copyright, so none are reproduced here. The two illustrations above are original and only inspired by his ideas. His official site and major museum collections are the best places to see the real prints.</p>
+  </main>
+
+  <script>
+    // Tessellation: every tile is the same path. Its bottom edge is its top edge shifted down by one tile,
+    // and its right edge is its left edge shifted right, so translated copies meet exactly.
+    const SIZE = 80, COLS = 8, ROWS = 4, NS = 'http://www.w3.org/2000/svg';
+    const tess = document.getElementById('tess');
+    const bend = document.getElementById('bend');
+
+    function tilePath(a) {
+      const s = SIZE;
+      return [
+        `M0,0 C${s/4},${-a} ${s*3/4},${a} ${s},0`,                 // top
+        `C${s-a},${s/4} ${s+a},${s*3/4} ${s},${s}`,                 // right (left edge shifted by one tile)
+        `C${s*3/4},${s+a} ${s/4},${s-a} 0,${s}`,                    // bottom, drawn right to left
+        `C${a},${s*3/4} ${-a},${s/4} 0,0Z`                          // left, drawn bottom to top
+      ].join(' ');
+    }
+
+    function drawTess() {
+      const d = tilePath(+bend.value);
+      const frag = document.createDocumentFragment();
+      const defs = document.createElementNS(NS, 'defs');
+      const clip = document.createElementNS(NS, 'clipPath');
+      clip.id = 'tessClip';
+      const r = document.createElementNS(NS, 'rect');
+      r.setAttribute('width', COLS * SIZE); r.setAttribute('height', ROWS * SIZE);
+      clip.appendChild(r); defs.appendChild(clip); frag.appendChild(defs);
+      const g = document.createElementNS(NS, 'g');
+      g.setAttribute('clip-path', 'url(#tessClip)');
+      for (let j = -1; j <= ROWS; j++) for (let i = -1; i <= COLS; i++) {
+        const p = document.createElementNS(NS, 'path');
+        p.setAttribute('d', d);
+        p.setAttribute('transform', `translate(${i * SIZE} ${j * SIZE})`);
+        p.setAttribute('fill', (i + j) % 2 ? 'var(--a)' : 'var(--b)');
+        p.setAttribute('stroke', 'var(--ink)');
+        p.setAttribute('stroke-width', '1.5');
+        g.appendChild(p);
+      }
+      frag.appendChild(g);
+      tess.replaceChildren(frag);
+    }
+    bend.addEventListener('input', drawTess);
+    drawTess();
+
+    // Metamorphosis strip: squares gradually become rotated circles, and the colour drifts.
+    const strip = document.getElementById('strip'), N = 12;
+    for (let i = 0; i < N; i++) {
+      const t = i / (N - 1), tile = document.createElement('i');
+      tile.style.borderRadius = `${t * 50}%`;
+      tile.style.transform = `rotate(${t * 90}deg) scale(${1 - 0.18 * Math.sin(t * Math.PI)})`;
+      tile.style.background = `hsl(${40 + t * 170} 75% ${60 - t * 8}%)`;
+      strip.appendChild(tile);
+    }
+  </script>
+</body>
+</html>
